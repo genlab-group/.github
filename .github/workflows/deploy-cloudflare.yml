@@ -48,7 +48,7 @@ jobs:
           echo "✅ 成功识别到入口文件: $ENTRY_FILE"
 
           # 动态生成 wrangler.toml (如果原本不存在)
-          if [ ! -f "wrangler.toml" ]; then
+          if [ ! -f "wrangler.toml" ] && [ ! -f "wrangler.jsonc" ]; then
             echo "⚙️ 未找到 wrangler.toml，正在自动生成..."
             cat <<EOF > wrangler.toml
           name = "$REPO_NAME"
@@ -67,3 +67,4 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
