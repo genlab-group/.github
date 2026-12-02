@@ -1,0 +1,69 @@
+name: Reusable Cloudflare Deploy
+
+# 声明这是一个可被其他仓库调用的工作流
+on:
+  workflow_call:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # 1. 拉取业务仓库的代码
+      - uses: actions/checkout@v6
+      
+      # 2. 智能探测入口文件并自动生成 wrangler.toml
+      - name: Auto-detect entrypoint and generate config
+        run: |
+          echo "🔍 开始扫描项目结构..."
+          
+          # 获取当前仓库名称作为 Worker 名称（去除特殊字符）
+          REPO_NAME=$(echo "${{ github.event.repository.name }}" | tr -cd '[:alnum:]-')
+          
+          # 定义常见的入口文件路径
+          ENTRY_FILE=""
+          SEARCH_PATHS=("src/index.ts" "src/index.js" "index.ts" "index.js" "worker/index.ts" "worker/index.js" "src/worker.ts" "src/worker.js")
+          
+          # 遍历常见路径
+          for file in "${SEARCH_PATHS[@]}"; do
+            if [ -f "$file" ]; then
+              ENTRY_FILE="$file"
+              break
+            fi
+          done
+
+          # 如果常见路径没找到，尝试全局模糊搜索包含 "async fetch" 的文件
+          if [ -z "$ENTRY_FILE" ]; then
+            echo "⚠️ 常见路径未找到，尝试全局搜索包含 'async fetch' 的文件..."
+            ENTRY_FILE=$(grep -rl "async fetch" --include="*.ts" --include="*.js" . | head -n 1)
+          fi
+
+          # 如果还是没找到，报错退出
+          if [ -z "$ENTRY_FILE" ]; then
+            echo "❌ 错误：无法自动识别入口文件！"
+            echo "请确保代码中包含 'async fetch'，或在仓库根目录手动创建 wrangler.toml"
+            exit 1
+          fi
+
+          echo "✅ 成功识别到入口文件: $ENTRY_FILE"
+
+          # 动态生成 wrangler.toml (如果原本不存在)
+          if [ ! -f "wrangler.toml" ]; then
+            echo "⚙️ 未找到 wrangler.toml，正在自动生成..."
+            cat <<EOF > wrangler.toml
+          name = "$REPO_NAME"
+          main = "$ENTRY_FILE"
+          compatibility_date = "2026-12-02"
+          EOF
+            echo "📄 生成的 wrangler.toml 内容如下:"
+            cat wrangler.toml
+          else
+            echo "✅ 检测到已存在的 wrangler.toml，跳过自动生成。"
+          fi
+
+      # 3. 执行 Cloudflare 官方部署动作
+      - name: Build & Deploy Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
